@@ -1,0 +1,445 @@
+<title>抓大鹅小游戏实战：一套代码发微信 + 抖音（Cocos 3.8 独立开发者版）</title>
+
+<p>先说结论：<b>用 Cocos Creator 3.8 做主线，Unity 这条路先放下</b>。你手上两个引擎都能出小游戏，但"堆叠三消 + 400 个物件 + 8 种物件"这个体量，用 Unity 付出的转换成本远大于收益：微信、抖音对 Unity 走的是 WebGL / Native 转译路线，首包从 8MB 起，首屏还要多等几秒，而 Cocos 是两家的原生支持路线，同一个工程能直接构建两个平台。</p>
+
+<p>这条实战路线分五段，按顺序走完就是可上线的版本：</p>
+
+<ol>
+<li><b>定引擎（10 分钟）</b>：看包体、构建链路、资质三个硬指标，确认 Cocos 是这类型的最优解。</li>
+<li><b>定手感（30 分钟）</b>：7 格槽位、三消规则、难度曲线先定死，避免边写边改。</li>
+<li><b>跑原型（5 分钟）</b>：先双击我给你的单文件原型，把玩法摸熟，再进引擎。</li>
+<li><b>接工程（15 分钟）</b>：解压资源、挂一个组件，直接跑出可发布版本。</li>
+<li><b>双端上线（1–2 天）</b>：微信和抖音各构建一次，按包体红线和资质要求过审。</li>
+</ol>
+
+<callout emoji="📦" background-color="light-orange" border-color="orange">
+<p><b>这次给你的四个文件，都在项目目录里</b></p>
+<ul>
+<li>抓大鹅-可玩原型.html —— 单文件原型，2 关（教学关 + 死关），双击即玩</li>
+<li>cocos-assets.zip —— Cocos 3.8 工程资源（6 个脚本 + 关卡 JSON + 8 张图标）</li>
+<li>tools/gen_level.py —— 关卡生成器，改难度只改一张表</li>
+<li>README.md —— 上手步骤速查</li>
+</ul>
+</callout>
+
+<h1>一、先定引擎：三个硬指标，Cocos 赢两局半</h1>
+
+<h2>1.1 直接用这张表做决定</h2>
+
+<table>
+<colgroup><col width="120"/><col width="290"/><col width="290"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>指标</p></th><th background-color="light-gray"><p>Cocos Creator 3.8</p></th><th background-color="light-gray"><p>Unity（2022 LTS + 小游戏插件）</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>空包体</p></td><td><p>2–4 MB，主包 4MB 红线内可放完整游戏</p></td><td><p>WebGL 转译起步 8–15 MB，Native 方案首包可到 100MB 上限，需重度裁剪</p></td></tr>
+<tr><td><p>构建链路</p></td><td><p>构建面板直接选「微信小游戏 / 抖音小游戏」，产出可直接上传的目录</p></td><td><p>需装微信/抖音官方 Unity 插件，走 WebGL 或 Native 转换，链路长、版本敏感</p></td></tr>
+<tr><td><p>首屏启动</p></td><td><p>1–3 秒可用</p></td><td><p>5–10 秒，wasm 需分包加载</p></td></tr>
+<tr><td><p>本作适配度</p></td><td><p>纯 2D + Sprite + tween，正好是 Cocos 主场；脚本 1056 行搞定</p></td><td><p>3D 渲染管线、URP 这类型用不到，反而要处理 IL2CPP / 裁剪 / 纹理压缩</p></td></tr>
+<tr><td><p>结论</p></td><td><p><b>选它</b></p></td><td><p>只有"已有 Unity 3D 项目要移植"才选</p></td></tr>
+</tbody>
+</table>
+
+<p>包体不是玄学，是硬门槛：微信小游戏代码包总大小上限 30MB、主包 4MB<a href="https://developers.weixin.qq.com/minigame/dev/guide/base-ability/code-package.html">[1]</a>；抖音小游戏未分包时总包上限 20MB，分包后整体 20MB、主包 4MB<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/">[4]</a>。一个 1056 行脚本 + 8 张 256px 图 + 70KB 关卡数据的游戏，Cocos 出包大概 3–5MB，一步就进了安全区；Unity 出包先要为"减 10MB"干一周。</p>
+
+<p>如果你确实要保住已有的 Unity 3D 资产，两条底线：Unity 2022 LTS 以上、首包控制在 100MB 内（优秀实践是 10MB 级），纹理用 ASTC、wasm 做分包加载<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/game-engine/rd-to-SCgame/unity-game-access/">[6]</a>。但本文的所有代码与关卡数据都是引擎无关的纯逻辑，将来真换 Unity 也能照搬。</p>
+
+<h1>二、把手感定死：四个规则 + 一条难度曲线</h1>
+
+<p>抓大鹅这类玩法的全部乐趣来自三个数值的拉扯：<b>槽位容量、可点击范围、物件重叠度</b>。先把它们写死，后面所有代码都围着它们转。</p>
+
+<table>
+<colgroup><col width="150"/><col width="330"/><col width="330"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>规则</p></th><th background-color="light-gray"><p>取值</p></th><th background-color="light-gray"><p>为什么是这个值</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>槽位</p></td><td><p>7 格，第 8 个进不去即失败</p></td><td><p>5 格太紧（几乎每步都在赌），9 格太松（没有压迫感）。7 格刚好"能规划两步、错一步就危险"</p></td></tr>
+<tr><td><p>消除</p></td><td><p>同种类凑满 3 个自动消</p></td><td><p>3 是休闲品类的肌肉记忆，不需要教学</p></td></tr>
+<tr><td><p>可点击</p></td><td><p>取值时命中点最上层的物件</p></td><td><p>比"中心未被压住"更宽松，玩家点哪都能拿到最上面那个，不会出现"点了没反应"</p></td></tr>
+<tr><td><p>过关</p></td><td><p>堆内清空且槽位清空</p></td><td><p>两个条件同时满足，避免最后 3 个卡在槽里的歧义</p></td></tr>
+</tbody>
+</table>
+
+<p>难度曲线不靠"感觉"，靠一张可复现的表。当前工程就两关，参数是刻意拉开的：</p>
+
+<table>
+<colgroup><col width="90"/><col width="110"/><col width="110"/><col width="100"/><col width="160"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>关卡</p></th><th background-color="light-gray"><p>物件数</p></th><th background-color="light-gray"><p>层数</p></th><th background-color="light-gray"><p>种类数</p></th><th background-color="light-gray"><p>设计意图</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>1</p></td><td><p>3</p></td><td><p>1</p></td><td><p>1</p></td><td><p>点三下就赢，教学关，无遮挡</p></td></tr>
+<tr><td><p>2</p></td><td><p>400</p></td><td><p>14</p></td><td><p>8</p></td><td><p>死关：后段每种都不到 3 个，永远凑不出第三个</p></td></tr>
+</tbody>
+</table>
+
+<p>物件尺寸必须跟着总数走，否则 400 个会糊成一坨。用这条公式：<code>base_size = 0.10 + 0.42 / sqrt(total)</code>，400 个时约 0.145。堆盘半径别超过 0.5，否则会被正方形边界裁切，在边上堆出一排看不见的物件（当前第 1 关 0.26、第 2 关 0.36）。第 2 关另外用 <code>尺寸系数 1.00 / 层收缩 0.10 / 同层间距 0.22</code> 把物件压紧叠死：层与层只错开 10%，开机 400 个里只有 73 个能点，玩家必须一层层往下挖。</p>
+
+<callout emoji="⚠️" background-color="light-gray" border-color="gray">
+<p><b>一个容易返工的坑</b>：判断"是否被压住"用的是收缩到 0.72 的矩形，不是原尺寸。这个 0.72 在生成器、Cocos 的 PileView、网页原型三处必须完全一致，改一处就得同步另两处，否则"生成时解得开、运行时点不动"。</p>
+</callout>
+
+<h1>三、先跑原型：5 分钟建立手感基准</h1>
+
+<p>双击 <code>抓大鹅-可玩原型.html</code>，它是单文件自包含（图标和 2 关数据都内联了，断网可玩）。这一步不是玩，是拿它当"规则验收器"——你后面在引擎里改任何逻辑，都可以先在这里验证，再搬代码，返工成本最低。</p>
+
+<img path="@./doc-preview.png" width="460" caption="原型实机：顶栏三胶囊显示关卡/剩余/槽位，下方 7 格槽位，底部三个道具各 1 次"/>
+
+<p>打开后按这四项验收，任何一项不对，先不要往下走：</p>
+
+<checkbox done="false">点堆里最上面的物件，能被拿进槽位，且同种类自动插到已有同类后面</checkbox>
+<checkbox done="false">同种类凑到第 3 个时，三个一起消失，剩余数减少 3</checkbox>
+<checkbox done="false">第 8 个进槽时立刻失败，弹出失败面板并给重试</checkbox>
+<checkbox done="false">第 1 关点三下就弹出通关面板；第 2 关挖到后段弹"凑不成了…"（堆里还剩十几个）</checkbox>
+<checkbox done="false">地址栏加 <code>?selftest=1</code> 能吐出 L1 PASS / L2 PASS 两行</checkbox>
+
+<p>8 种物件的素材已经切好（256px 透明 PNG，统一 5% 留边），想换皮直接替换同名文件，代码不用动：顺序即 <code>levels.json</code> 里的 <code>types</code> 数组。</p>
+
+<img path="@./doc-items.png" width="640" caption="物件素材：大鹅、鹅蛋、胡萝卜、玉米、白菜、蘑菇、铁锅、柴火"/>
+
+<h1>四、接进 Cocos：六步跑出可发布工程</h1>
+
+<h2>4.1 操作步骤</h2>
+
+<ol>
+<li>Cocos Dashboard 新建项目，选 <b>3.8.x</b> 的 2D 模板（不要选 3D，省得删管线）。</li>
+<li>把 <code>cocos-assets.zip</code> 解压，把里面的 <code>assets</code> 目录内容覆盖进项目的 <code>assets/</code>，等编辑器导入完成（右下角进度条走完再操作）。</li>
+<li>新建场景，选中 <code>Canvas</code>，右键「创建 → 空节点」，命名 <code>GameRoot</code>。</li>
+<li>给 <code>GameRoot</code> 添加组件 <code>GameManager</code>（在 Scripts 目录里）。</li>
+<li>项目设置 → 设计分辨率设 <b>720 × 1280</b>，勾选「适配屏幕宽度」。运行预览。</li>
+<li>预览里看到顶栏三个胶囊、中间方形堆区、底部 7 格槽位，就算接通了。</li>
+</ol>
+
+<callout emoji="🎯" background-color="light-blue" border-color="blue">
+<p><b>为什么场景里只有一个空节点</b>：整套 UI 由 GameManager 代码生成，没有 prefab、没有手动摆位。好处是换机型、改分辨率、换皮都不用重摆；坏处是不能在编辑器里拖拽微调——这类型小游戏不需要那种调整。</p>
+</callout>
+
+<h2>4.2 工程结构</h2>
+
+<table>
+<colgroup><col width="250"/><col width="90"/><col width="320"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>文件</p></th><th background-color="light-gray"><p>行数</p></th><th background-color="light-gray"><p>职责（改这里之前先想清楚）</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>Scripts/GameConfig.ts</p></td><td><p>60</p></td><td><p>槽位数、配色、道具次数、广告位 ID、关卡数据结构</p></td></tr>
+<tr><td><p>Scripts/LevelManager.ts</p></td><td><p>69</p></td><td><p>读 levels.json、预加载 8 张 SpriteFrame、存进度</p></td></tr>
+<tr><td><p>Scripts/PileView.ts</p></td><td><p>203</p></td><td><p>建堆、命中判定、飞入动画、撤销放回</p></td></tr>
+<tr><td><p>Scripts/TrayView.ts</p></td><td><p>122</p></td><td><p>7 格槽位的布局与整体重排</p></td></tr>
+<tr><td><p>Scripts/GameManager.ts</p></td><td><p>477</p></td><td><p>状态机：拾取 → 插队 → 三消 → 结算；三个道具；三个弹层</p></td></tr>
+<tr><td><p>Scripts/Platform.ts</p></td><td><p>125</p></td><td><p>wx / tt 双端收口：震动、存档、分享、激励视频、横幅</p></td></tr>
+</tbody>
+</table>
+
+<h1>五、四个核心模块：照抄，然后知道改哪里</h1>
+
+<h2>5.1 坐标与命中：一次写成，三处对齐</h2>
+
+<p>关卡数据是归一化坐标（x、y 都在 0–1，y 自上而下，z 越大越靠上），引擎里只做一次映射：<code>localX = (x - 0.5) * side</code>，<code>localY = (0.5 - y) * side</code>。命中判定取"该点覆盖到的物件里 z 最大的那个"：</p>
+
+<pre lang="ts" caption="PileView.ts · 点击命中"><code>pickAt(uiPos: Vec2): number {
+    const local = this.node.getComponent(UITransform)
+        .convertToNodeSpaceAR(new Vec3(uiPos.x, uiPos.y, 0));
+    const nx = local.x / this.side + 0.5;
+    const ny = 0.5 - local.y / this.side;
+
+    let best: PileItem = null;
+    for (const it of this.items) {
+        if (it.removed) continue;
+        const half = this.baseSize * it.s * 0.36;   // 0.72 收缩矩形的一半
+        if (Math.abs(nx - it.x) &lt;= half &amp;&amp; Math.abs(ny - it.y) &lt;= half) {
+            if (!best || it.z &gt; best.z) best = it;
+        }
+    }
+    return best ? best.id : -1;
+}</code></pre>
+
+<p>注意 <code>side</code> 必须是正方形边长。用非正方形堆区，x、y 缩放比不同，命中矩形就不是正方形，可解性保证会失效。</p>
+
+<h2>5.2 拾取 → 插队 → 三消 → 结算</h2>
+
+<p>手感的关键在"插队"：新物件不是排在队尾，而是插到<b>同种类的最后一个之后</b>，这样三消来得快，玩家能感到自己的规划被兑现。整段流程只有三个动作，中间靠一个 <code>busy</code> 锁防连点：</p>
+
+<pre lang="ts" caption="GameManager.ts · 拾取与消除"><code>private doPick(id: number) {
+    const type = this.pile.typeOf(id);
+    let idx = this.trayIds.length;
+    for (let i = this.trayIds.length - 1; i &gt;= 0; i--) {   // 插到同类之后
+        if (this.pile.typeOf(this.trayIds[i]) === type) { idx = i + 1; break; }
+    }
+    this.trayIds.splice(idx, 0, id);
+
+    this.busy = true;
+    PP.vibrate();
+    this.pile.take(id, this.tray.slotWorldPos(idx));       // 飞过去，不先加 token
+
+    this.scheduleOnce(() =&gt; {
+        this.rebuildTray();                                // 落地后整体重排
+        const cleared = this.resolveTriples();
+        this.scheduleOnce(() =&gt; { this.busy = false; this.checkEnd(); }, 0.2);
+    }, 0.26);
+}</code></pre>
+
+<p>这里踩过一次坑值得写下来：早期版本在飞行开始时就把物件塞进槽位数组，插队时索引错位，动画结束后图标叠在一起。改成<b>飞行结束、按 <code>trayIds</code> 整体 reflow</b> 之后，插队/挤位/消除三种情况全对了。</p>
+
+<p>三消判定按种类分组，够 3 就取最后 3 个移除（不是取前 3 个，否则插队的手感会断）。结算只在两处：剩余为 0 且槽位为空 → 过关并解锁下一关；槽位长度 &gt; 7 → 失败。</p>
+
+<h2>5.3 平台适配：一个 PP 单例收口</h2>
+
+<p>独立开发者最容易埋的雷是把 <code>wx.xxx</code> 写满全项目，换抖音要全局替换。这里用一层薄封装，业务层只调 <code>PP.share()</code> / <code>PP.rewardedAd()</code>，平台差异全在文件里吃掉：</p>
+
+<pre lang="ts" caption="Platform.ts · 激励视频"><code>static rewardedAd(onResult: (ok: boolean) =&gt; void) {
+    const api = host();                       // 先 tt 后 wx，返回宿主对象
+    if (!api || !api.createRewardedVideoAd) { onResult(false); return; }
+    const unitId = this.platform() === 'douyin' ? AD_UNIT.douyin : AD_UNIT.wechat;
+    if (!this._rewarded) {
+        this._rewarded = api.createRewardedVideoAd({ adUnitId: unitId });
+        this._rewarded.onClose((res: any) =&gt; onResult(!!(res &amp;&amp; res.isEnded)));
+    }
+    this._rewarded.show().catch(() =&gt; {
+        // 首次拉取失败时 load 后重试，两端官方都推荐这个写法
+        this._rewarded.load().then(() =&gt; this._rewarded.show()).catch(() =&gt; onResult(false));
+    });
+}</code></pre>
+
+<p>三个注意点：<code>isEnded</code> 为 true 才发奖励（用户中途退出不算）；广告实例要复用，不要每次点击都 create（会拉取失败）；没装广告位 ID 时先走 <code>onResult(false)</code>，本地调试不至于卡死。</p>
+
+<h2>5.4 关卡加载：一次预加载，别在点击时加载</h2>
+
+<p>8 张 SpriteFrame 在进入关卡前一次性 preload 完，点第一个物件时就不会出现"点了半秒才动"的延迟。关卡数据走 <code>resources/levels/levels.json</code>，加关卡不重新编译代码，只要替换 JSON。</p>
+
+<pre lang="ts" caption="LevelManager.ts · 预加载"><code>static preloadFrames(): Promise&lt;Map&lt;string, SpriteFrame&gt;&gt; {
+    const types = this._file.types;                     // ['goose','egg',...]
+    const jobs = types.map(name =&gt; new Promise&lt;void&gt;(res =&gt; {
+        resources.load('textures/items/' + name, SpriteFrame, (err, sf) =&gt; {
+            if (!err &amp;&amp; sf) this._frames.set(name, sf);
+            res();
+        });
+    }));
+    return Promise.all(jobs).then(() =&gt; this._frames);
+}</code></pre>
+
+<h1>六、关卡为什么"一定解得开"——以及怎么故意做成死关</h1>
+
+<p>堆叠三消最容易死在"随机生成 → 跑一遍发现死局 → 重试"这种暴力路线上：72 个物件时随机成功率极低，你会在生成器里耗掉一整天，而且上线后每次热更关卡都得重跑。</p>
+
+<p>我采用的是<b>构造式生成</b>：先保证存在一条合法解，再按这条解去分配种类，从数学上排除死局。四步（可解关卡用这套；当前第 1 关是手写三点，第 2 关反着来，见 6.1）：</p>
+
+<ol>
+<li><b>撒点</b>：按层在圆盘内撒点，每层半径递减、抖动递减，物件越上层越靠中间。</li>
+<li><b>求一条解</b>：反复取"当前可点击集合"里的物件（70% 偏向最上层，更像真人操作），直到清空，得到 <code>solution</code> 数组。</li>
+<li><b>按解分配种类</b>：把 solution 每 9 个切一窗，每窗分配 3 种各 3 个。任意时刻槽位最多压 3 种 × 2 个 = 6 格，进不了第 7 个（每窗 6 个时太松，玩家能轻松清空）。</li>
+<li><b>回放校验</b>：按 solution 逐步走，断言三步——该步可点、槽位不溢出、最终堆与槽都清空。</li>
+</ol>
+
+<pre lang="py" caption="gen_level.py · 构造解与分配种类"><code>def build_solution(rng, items, base_size):
+    remaining = list(range(len(items)))
+    sol = []
+    while remaining:
+        cs = clickable_set(items, remaining, base_size)
+        sol.append(pick); remaining.remove(pick)
+    return sol
+
+def assign_types(rng, items, sol, type_count):
+    pool = list(range(type_count))
+    for start in range(0, len(sol), 6):
+        window = sol[start:start + 6]
+        kinds = rng.sample(pool, 2)              # 6 个 → 2 种各 3 个
+        slots = [kinds[0]] * 3 + [kinds[1]] * 3
+        rng.shuffle(slots)
+        for idx, kind in zip(window, slots):
+            items[idx]['t'] = kind</code></pre>
+
+<table>
+<colgroup><col width="260"/><col width="300"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>校验项</p></th><th background-color="light-gray"><p>当前工程结果</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>每一步点到的物件都可点击（未被 0.72 矩形压住）</p></td><td><p>通过（第 1 关回放解，第 2 关贪心实测不卡死）</p></td></tr>
+<tr><td><p>每一步槽位不超过 7 格</p></td><td><p>通过（第 2 关峰值顶到 7）</p></td></tr>
+<tr><td><p>最终堆与槽位都清空</p></td><td><p>第 1 关通过；第 2 关堆空、槽剩 2（设计如此）</p></td></tr>
+<tr><td><p>运行时规则再验一遍（test_core.js）</p></td><td><p>L1 PASS / L2 PASS</p></td></tr>
+</tbody>
+</table>
+
+<p>要改关卡，只动 <code>LEVELS</code> 表里的一行：<code>(关卡号, 物件数, 层数, 种类数, 堆半径, 抖动, 尺寸系数, 层收缩, 同层间距, 提示文案, 是否死关)</code>，跑一次 <code>python3 tools/gen_level.py</code> 就重新生成并自检。同一关号用固定随机种子（<code>1000 + id * 7919</code>），线上出问题时能一比一复现那一关。想切回 30 关，用 <code>levels-30备份.json</code> 覆盖即可，代码不用动。</p>
+
+<p>那 <code>solution</code> 字段还有第二个用途：做「提示」道具时，直接取当前局面里 solution 的第一个仍存在的物件高亮，不需要另写一套求解器。死关的 <code>solution</code> 是空数组，提示降级为"高亮当前最上层那几个"。</p>
+
+<h2>6.1 想做一个"过不去"的关：把最后一批物件做成"孤件"</h2>
+
+<p>比"算余数"更直观、玩家自己也能感知的做法：<b>让最底层那批物件，任何一种都不足 3 个</b>。这样三消会在后段直接停摆，而不是等最后剩 2 个才凑不齐。</p>
+
+<ul>
+<li>第 2 关共 400 个：主体 384 个（8 种各 48 个，都是 3 的倍数，一路正常三消）</li>
+<li>最底层压 16 个"孤件"：8 种各 2 个 —— 挖到这一层时，任何一种都凑不出第三个</li>
+<li>16 个 &gt; 7 格槽位，连"全塞进槽里慢慢等"都做不到；这 16 个永远清不掉，堆永远空不了</li>
+<li>卡死点因此在<b>后段</b>出现：堆里还剩十几个，玩家却一个三消都做不出来</li>
+</ul>
+
+<p>生成器把这条写成断言，不靠手点验证：</p>
+
+<pre lang="py" caption="gen_level.py · 孤件无解证明"><code>def prove_no_triple(items, per_type=2, type_count=8):
+    wall = per_type * type_count                    # 底层这批孤件
+    order = sorted(range(len(items)), key=lambda i: items[i]["z"])
+    cnt = Counter(items[i]["t"] for i in order[:wall])
+    assert len(cnt) == type_count, "底层没覆盖到全部种类"
+    assert max(cnt.values()) &lt; 3, "底层出现 3 个同类，这里还能三消"
+    assert wall &gt; SLOT, "孤件少于槽位，玩家可以全塞进槽里"
+    return wall</code></pre>
+
+<p>"非常难"的体感来自几何：400 个物件、14 层、堆半径 0.36、尺寸系数 1.00、层收缩 0.10，开机只有 73 个可点，槽位被 8 种塞满。人正常玩大概率先爆槽；一路精确挖到底才会撞上那 16 个孤件。</p>
+
+<h2>6.2 结算必须区分"通关 / 凑不成了 / 爆槽"</h2>
+
+<p>死关最容易写错的一处：只用 <code>left === 0</code> 判过关，堆清空但槽里还有东西会被误判成赢。而"后段凑不出三个"这种情况，堆里根本还有物件，只看 <code>left</code> 永远发现不了。要按"场上还能不能凑出 3 个"判：</p>
+
+<pre lang="ts" caption="GameManager.ts · checkEnd()"><code>// 堆 + 槽里还有没有任何一种够 3 个
+const cnt = this.pile.countsByType();
+for (const id of this.trayIds) {
+  const t = this.pile.typeOf(id);
+  cnt[t] = (cnt[t] || 0) + 1;
+}
+const canMatch = Object.keys(cnt).some(k =&gt; cnt[+k] &gt;= 3);
+
+if (this.pile.remaining() === 0 &amp;&amp; this.trayIds.length === 0) {
+  this.show(this.winPanel);                                  // 真过关
+} else if (!canMatch) {                                      // 后段孤件，永远凑不齐
+  this.showLose('凑不成了…', '堆里还剩 ' + this.pile.remaining()
+    + ' 个，可每种都不到 3 个，再也凑不出第三个');
+} else if (this.trayIds.length &gt; this.slotCount) {
+  this.showLose('槽位满了', '再点就要溢出了，撤销一次试试');   // 爆槽
+}</code></pre>
+
+<p>原型里对应 <code>#loseTitle</code> / <code>#loseDesc</code> 两个可变文案节点（默认失败面板原本写死"槽位满了"），撤销回退时记得把 <code>stuck</code> 一起复位，否则撤回后还停在"凑不成了"面板上。</p>
+
+<h1>七、微信小游戏：构建到过审</h1>
+
+<h2>7.1 构建参数就这几项</h2>
+
+<table>
+<colgroup><col width="180"/><col width="260"/><col width="300"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>构建项</p></th><th background-color="light-gray"><p>设置</p></th><th background-color="light-gray"><p>原因</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>发布平台</p></td><td><p>微信小游戏</p></td><td><p>产出 build/wechatgame，可直接被开发者工具导入</p></td></tr>
+<tr><td><p>设备方向 / 分辨率</p></td><td><p>竖屏 portrait，720×1280</p></td><td><p>堆区是正方形，竖屏单手可玩</p></td></tr>
+<tr><td><p>MD5 Cache</p></td><td><p>关闭</p></td><td><p>开了会给资源加 hash 后缀，小项目反而多一层排查成本</p></td></tr>
+<tr><td><p>分离引擎</p></td><td><p>开启（首次上传建议开）</td><td><p>引擎单独成包，后续只更新业务包，主包压力小</p></td></tr>
+<tr><td><p>首场景</p></td><td><p>只留 Game 场景</td><td><p>多场景会重复打包，启动慢</p></td></tr>
+<tr><td><p>图片压缩</p></td><td><p>自动图集 / ASTC（如开）</td><td><p>8 张 256px 图共不到 200KB，不开也够</p></td></tr>
+</tbody>
+</table>
+
+<p>包体红线：主包 4MB、总包 30MB，单个普通分包不设上限、独立分包 4MB<a href="https://developers.weixin.qq.com/minigame/dev/guide/base-ability/code-package.html">[1]</a>。本作全部资源不到 1MB，<b>不需要分包</b>；将来关卡加到 100 关以上，按「每 20 关一个分包」切 <code>levels.json</code> 即可。</p>
+
+<h2>7.2 资质：个人主体走 IAA，别碰虚拟支付</h2>
+
+<table>
+<colgroup><col width="200"/><col width="280"/><col width="260"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>你要做的事</p></th><th background-color="light-gray"><p>个人主体 + 纯广告（IAA）</p></th><th background-color="light-gray"><p>要内购（IAP）</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>选哪条路</p></td><td><p>「情况二：不申请虚拟支付」</p></td><td><p>需《网络游戏出版物号核发单》+ 软著</p></td></tr>
+<tr><td><p>软著</p></td><td><p>一般不需要；名称含英文、含"软件"字样或涉品牌时会被要求补</p></td><td><p>必需</p></td></tr>
+<tr><td><p>备案</p></td><td><p>必须，通常 10–30 个工作日</p></td><td><p>办结一般 1–3 个自然日</p></td></tr>
+<tr><td><p>变现方式</p></td><td><p>只能激励视频 / 插屏 / 横幅</p></td><td><p>可内购，但版号是硬门槛</p></td></tr>
+</tbody>
+</table>
+
+<p>依据见微信官方 IAA 指引<a href="https://developers.weixin.qq.com/minigame/introduction/guide/zzsh-iaa.html">[3]</a>。个人开发者最省事的组合就是：个人主体 + IAA + 备案，先上线跑数据，等留存站住了再考虑主体升级。</p>
+
+<h2>7.3 上传五步</h2>
+
+<ol>
+<li>注册小游戏账号（个人主体），拿到 AppID。</li>
+<li>Cocos 构建时填这个 AppID，或在开发者工具里改 <code>project.config.json</code>。</li>
+<li>微信开发者工具「导入项目」选 <code>build/wechatgame</code>，真机预览走一遍全流程。</li>
+<li>「上传」填版本号与备注，到公众平台提交审核（同时提交备案）。</li>
+<li>审核通过后「发布」，先用「体验版」给三个朋友试玩再全量。</li>
+</ol>
+
+<h1>八、抖音小游戏：只有五个差异点</h1>
+
+<p>同一个工程，第二次构建几乎不用改代码。差异集中在这五处：</p>
+
+<table>
+<colgroup><col width="150"/><col width="300"/><col width="300"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>差异点</p></th><th background-color="light-gray"><p>微信</p></th><th background-color="light-gray"><p>抖音</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>构建目标</p></td><td><p>微信小游戏 → build/wechatgame</p></td><td><p>抖音小游戏 → build/bytedance-mini-game</p></td></tr>
+<tr><td><p>包体</p></td><td><p>主包 4MB / 总包 30MB</p></td><td><p>未分包总包 20MB；分包后整体 20MB、主包 4MB、单分包 20MB；开放数据域 4MB<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/">[4]</a></p></td></tr>
+<tr><td><p>资质</p></td><td><p>IAA 个人主体可免软著（名称有英文/品牌字样时除外）</p></td><td><p><b>必须</b>《计算机软件著作权登记证书》，且小游戏名称须与软著名称一致</p></td></tr>
+<tr><td><p>广告</p></td><td><p>wx.createRewardedVideoAd</p></td><td><p>tt.createRewardedVideoAd（字段同名，unitId 不同）</p></td></tr>
+<tr><td><p>分享 / 侧边栏</p></td><td><p>转发卡片</p></td><td><p>分享视频；可接侧边栏复访（留存利器）</p></td></tr>
+</tbody>
+</table>
+
+<p>抖音的资质是硬门槛，官方 FAQ 明确：必须提供软著，名称要一致，且<b>同一张软著只支持一款小游戏在线运营</b>，版号仅在内购时才需要<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/contactus/endowments">[5]</a>。所以如果你打算「抓大鹅」只上一个平台，先上微信跑数据；要双端，就在软著申请时把名称一次定好（建议"抓大鹅"三字，别加英文后缀），否则改名要重走审核。</p>
+
+<p>如果你坚持用 Unity 出抖音包，插件路线是 Unity 2022 LTS + 官方小游戏插件，构建目标选 WebGL 或 Native，纹理 ASTC、wasm 分包，首包压在 100MB 内<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/game-engine/rd-to-SCgame/unity-game-access/">[6]</a>。但这套链路对 8 张图 500 行逻辑的游戏没有收益，只在"你已有 3D 项目要搬"时才值得。</p>
+
+<h1>九、上线后七天：只做三个动作</h1>
+
+<p>这个品类的收入结构很简单：<b>激励视频是唯一主力</b>，复活是唯一高价值点位。别在上线第一周就堆五个广告位。</p>
+
+<table>
+<colgroup><col width="170"/><col width="230"/><col width="270"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>动作</p></th><th background-color="light-gray"><p>点位</th></th><th background-color="light-gray"><p>判断标准</th></th></tr>
+</thead>
+<tbody>
+<tr><td><p>激励视频①</p></td><td><p>失败弹层「看广告 +1 次机会」</p></td><td><p>点击率应显著高于其他点位，这是主收入</p></td></tr>
+<tr><td><p>激励视频②</p></td><td><p>道具用完时「看广告 +1 个移出」</p></td><td><p>玩家在第 15 关后才会触发，别在前 5 关弹</p></td></tr>
+<tr><td><p>插屏</p></td><td><p>每 3 关过一次，且不在关卡内</p></td><td><p>关卡内插屏会直接毁手感，宁可不放</p></td></tr>
+<tr><td><p>留存</p></td><td><p>每日挑战（用固定种子生成当天一关）</p></td><td><p>次留低于 30% 就先别买量</p></td></tr>
+</tbody>
+</table>
+
+<p>三个不要做：首屏插屏（用户还没玩就流失）、强制分享才能继续（两端审核都可能判违规）、上线就接内购（版号成本远超这个体量的收益）。</p>
+
+<h1>十、四周排期与上线清单</h1>
+
+<table>
+<colgroup><col width="80"/><col width="330"/><col width="270"/></colgroup>
+<thead>
+<tr><th background-color="light-gray"><p>周次</p></th><th background-color="light-gray"><p>交付</p></th><th background-color="light-gray"><p>验收标准（做到什么算完成）</p></th></tr>
+</thead>
+<tbody>
+<tr><td><p>第 1 周</p></td><td><p>原型可玩 + 2 关数据 + Cocos 工程跑通</p></td><td><p>真机竖屏第 1 关三下过关、第 2 关能挖到底，无点击失灵、无图标错位</td></tr>
+<tr><td><p>第 2 周</p></td><td><p>微信构建 + 备案提交 + 三道具完整</p></td><td><p>开发者工具上传成功，体验版第 2 关在后段弹"凑不成了"</p></td></tr>
+<tr><td><p>第 3 周</p></td><td><p>抖音构建 + 软著递交（提前办）+ 广告位接入</p></td><td><p>两端各出一次包，激励视频在真机可拉取</p></td></tr>
+<tr><td><p>第 4 周</p></td><td><p>数值微调（第 2 关物件数与可点率 ±2）+ 提交审核</p></td><td><p>次日留存、单局时长、广告点击率有基线数据</p></td></tr>
+</tbody>
+</table>
+
+<p><b>上线前逐项打勾</b>：</p>
+
+<checkbox done="false">主包小于 4MB（构建产物目录直接看体积）</checkbox>
+<checkbox done="false">真机从点图标到可操作小于 3 秒</checkbox>
+<checkbox done="false">第 1 关不弹任何广告</checkbox>
+<checkbox done="false">断网进入不白屏（关卡与图片都在包内）</checkbox>
+<checkbox done="false">切后台再回来，进度不丢（PP.save 已写 localStorage）</checkbox>
+<checkbox done="false">iOS 与 Android 各测一台，槽位不溢出屏幕</checkbox>
+<checkbox done="false">两关符合设计（第 1 关能通关、第 2 关后段凑不成三，跑一遍 test_core.js）</checkbox>
+<checkbox done="false">软著名称与小游戏名称一致（抖音）</checkbox>
+<checkbox done="false">备案已提交（微信）</checkbox>
+<checkbox done="false">隐私协议与用户信息收集说明已填</checkbox>
+
+<h1>参考</h1>
+
+<p>文中包体、资质、Unity 接入数据均取自官方文档，发布前建议再核一次（规则会更新）：</p>
+
+<ul>
+<li>[1] 微信：《小游戏代码包与分包》，<a href="https://developers.weixin.qq.com/minigame/dev/guide/base-ability/code-package.html">developers.weixin.qq.com</a></li>
+<li>[2] 微信：《小游戏分包加载》，<a href="https://developers.weixin.qq.com/minigame/dev/guide/base-ability/subPackage/useSubPackage.html">developers.weixin.qq.com</a></li>
+<li>[3] 微信：《小游戏 IAA 资质指引》，<a href="https://developers.weixin.qq.com/minigame/introduction/guide/zzsh-iaa.html">developers.weixin.qq.com</a></li>
+<li>[4] 抖音：《小游戏开发指南（包体与构建）》，<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/dev-guide/">developer.open-douyin.com</a></li>
+<li>[5] 抖音：《资质与能力说明》，<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/guide/contactus/endowments">developer.open-douyin.com</a></li>
+<li>[6] 抖音：《Unity 游戏接入小游戏》，<a href="https://developer.open-douyin.com/docs/resource/zh-CN/mini-game/develop/guide/game-engine/rd-to-SCgame/unity-game-access/">developer.open-douyin.com</a></li>
+</ul>

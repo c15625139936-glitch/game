@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>抓大鹅 · 玩法原型</title>
+<style>
+  :root{
+    --cream:#FFF7EA; --cream2:#FDEBCF; --wood:#C98B54; --wood-d:#A96E3D;
+    --ink:#4A3427; --ink-2:#8A6A52; --orange:#FF7A45; --green:#78BE4B;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;margin:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    color:var(--ink); overflow:hidden;
+    background:
+      radial-gradient(120% 80% at 50% 0%, #FFFDF6 0%, var(--cream) 45%, var(--cream2) 100%);
+    display:flex; align-items:center; justify-content:center;
+  }
+  #app{
+    position:relative; width:100%; height:100%; max-width:480px;
+    display:flex; flex-direction:column; justify-content:center;
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    gap:8px;
+  }
+  /* ---------- 顶栏 ---------- */
+  .hud{display:flex; align-items:center; gap:8px; flex:0 0 auto;}
+  .pill{
+    display:flex; align-items:center; gap:6px;
+    padding:7px 12px; border-radius:999px; background:#fff;
+    box-shadow:0 2px 0 #E9D3B4, 0 6px 14px rgba(160,110,60,.12);
+    font-weight:700; font-size:14px;
+  }
+  .pill small{font-weight:600;color:var(--ink-2);font-size:11px;}
+  .pill .num{color:var(--orange);font-size:16px;}
+  .spacer{flex:1;}
+  .icon-btn{
+    width:38px;height:38px;border-radius:12px;border:0;background:#fff;color:var(--ink);
+    box-shadow:0 2px 0 #E9D3B4,0 6px 14px rgba(160,110,60,.12);
+    font-size:17px;display:grid;place-items:center;cursor:pointer;
+  }
+  .icon-btn:active{transform:translateY(1px);}
+
+  /* ---------- 堆区 ---------- */
+  #pileWrap{flex:0 0 auto;position:relative;display:grid;place-items:center;
+    width:100%; height:calc(min(100vw - 24px, 56vh));}
+  #pile{
+    position:relative; width:100%; height:100%; border-radius:26px;
+    background:
+      radial-gradient(80% 70% at 50% 30%, #FFFDF7 0%, #FDF3E2 60%, #F8E6CC 100%);
+    box-shadow:
+      inset 0 2px 0 #fff,
+      inset 0 -10px 24px rgba(190,140,90,.16),
+      0 10px 26px rgba(160,110,60,.14);
+    overflow:hidden; touch-action:none;
+  }
+  #pile::before{ /* 桌面木纹 */
+    content:"";position:absolute;inset:0;opacity:.16;pointer-events:none;
+    background:repeating-linear-gradient(115deg,rgba(160,110,60,.5) 0 2px,transparent 2px 11px);
+    mix-blend-mode:multiply;
+  }
+  #heap{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);}
+  .item{
+    position:absolute; will-change:transform,left,top;
+    transition:left .28s cubic-bezier(.2,.8,.3,1), top .28s cubic-bezier(.2,.8,.3,1), transform .28s, opacity .18s;
+    cursor:pointer;
+  }
+  .item img{
+    width:100%;height:100%;display:block;object-fit:contain;
+    transform:rotate(var(--rot,0deg));
+    filter:drop-shadow(0 4px 5px rgba(90,60,30,.18));
+  }
+
+  /* ---------- 槽位 ---------- */
+  .hint{
+    flex:0 0 auto; margin:0 0 2px; text-align:center;
+    font-size:12px; color:var(--ink-2); letter-spacing:.3px;
+  }
+  #tray{
+    position:relative; flex:0 0 auto; height:64px;
+    border-radius:20px; background:linear-gradient(#F6E0C0,#EFCFA4);
+    box-shadow:inset 0 3px 8px rgba(150,100,50,.25), 0 4px 0 #D9B486;
+    padding:0;
+  }
+  #tray .cells{position:absolute;inset:5px;display:flex;gap:4px;}
+  .cell{
+    flex:1 1 0; border-radius:13px;
+    background:rgba(255,255,255,.55);
+    box-shadow:inset 0 1px 3px rgba(160,110,60,.28);
+  }
+  .tok{
+    position:absolute; top:5px; width:54px; height:54px;
+    border-radius:13px; display:grid; place-items:center;
+    transition:left .26s cubic-bezier(.2,.8,.3,1), transform .26s, opacity .2s;
+  }
+  .tok img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(90,60,30,.2));}
+  .tok.pop{animation:pop .24s;}
+  @keyframes pop{0%{transform:scale(.4)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+  .tok.out{transform:scale(.2);opacity:0;}
+
+  /* ---------- 道具 ---------- */
+  .boosters{display:flex;gap:8px;flex:0 0 auto;}
+  .booster{
+    flex:1; border:0; border-radius:16px; padding:8px 4px 7px;
+    background:#fff; color:var(--ink); cursor:pointer;
+    box-shadow:0 3px 0 #E9D3B4, 0 8px 16px rgba(160,110,60,.12);
+    display:flex; flex-direction:column; align-items:center; gap:2px;
+  }
+  .booster .big{font-size:19px;line-height:1.1;}
+  .booster .t{font-size:11px;font-weight:700;}
+  .booster:disabled{opacity:.42;filter:grayscale(.5);}
+  .booster:active:not(:disabled){transform:translateY(1px);}
+
+  /* ---------- 弹层 ---------- */
+  .overlay{
+    position:absolute;inset:0;z-index:900;display:none;
+    align-items:center;justify-content:center;padding:24px;
+    background:rgba(74,52,39,.45);backdrop-filter:blur(3px);
+  }
+  .overlay.on{display:flex;animation:fade .18s;}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .card{
+    width:100%; max-width:320px; background:var(--cream); border-radius:24px;
+    padding:22px 18px 18px; text-align:center;
+    box-shadow:0 18px 40px rgba(60,36,20,.3), inset 0 2px 0 #fff;
+    animation:rise .24s cubic-bezier(.2,.9,.3,1.2);
+  }
+  @keyframes rise{from{transform:translateY(18px) scale(.94);opacity:0}to{transform:none;opacity:1}}
+  .card h2{margin:2px 0 6px;font-size:22px;letter-spacing:.5px;}
+  .card p{margin:0 0 16px;color:var(--ink-2);font-size:13px;line-height:1.6;}
+  .btn{
+    width:100%;border:0;border-radius:14px;padding:13px;font-size:16px;font-weight:800;
+    color:#fff;background:linear-gradient(#FF8E5A,var(--orange));
+    box-shadow:0 4px 0 #D95525,0 10px 18px rgba(255,122,69,.3);
+    cursor:pointer;margin-bottom:9px;
+  }
+  .btn.ghost{background:#fff;color:var(--ink);box-shadow:0 4px 0 #E3C9A8;}
+  .btn:active{transform:translateY(1px);}
+  .levels{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-height:56vh;overflow:auto;margin-bottom:14px;}
+  .lv{
+    aspect-ratio:1;border:0;border-radius:12px;font-weight:800;font-size:14px;cursor:pointer;
+    background:#fff;color:var(--ink);box-shadow:0 2px 0 #E9D3B4;
+  }
+  .lv.done{background:#EAF7E0;color:#4F8A2B;box-shadow:0 2px 0 #C9E5B4;}
+  .lv.lock{opacity:.4;cursor:not-allowed;}
+  .toast{
+    position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);
+    background:rgba(74,52,39,.9);color:#fff;font-size:13px;font-weight:700;
+    padding:9px 16px;border-radius:999px;opacity:0;pointer-events:none;
+    transition:opacity .2s;z-index:950;white-space:nowrap;
+  }
+  .toast.on{opacity:1;}
+  .flyer{position:fixed;z-index:999;pointer-events:none;transition:all .36s cubic-bezier(.4,.1,.7,1);}
+  .flyer img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 8px 8px rgba(60,40,20,.25));}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="hud">
+    <div class="pill"><small>关卡</small><span class="num" id="lvNum">1</span></div>
+    <div class="pill"><small>剩余</small><span class="num" id="left">0</span></div>
+    <div class="pill" id="trayCountPill"><small>槽位</small><span class="num" id="trayCount">0</span><small>/7</small></div>
+    <div class="spacer"></div>
+    <button class="icon-btn" id="btnLevels" title="选关">▦</button>
+    <button class="icon-btn" id="btnRestart" title="重开">↺</button>
+  </div>
+
+  <div id="pileWrap">
+    <div id="pile"><div id="heap"></div></div>
+  </div>
+
+  <p class="hint" id="hint">点最上面的物件，同种类凑满 3 个自动消除</p>
+
+  <div id="tray">
+    <div class="cells">
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+      <div class="cell"></div><div class="cell"></div><div class="cell"></div>
+    </div>
+  </div>
+
+  <div class="boosters">
+    <button class="booster" id="bUndo"><span class="big">↩︎</span><span class="t">撤销 1</span></button>
+    <button class="booster" id="bOut"><span class="big">⇪</span><span class="t">移出 1</span></button>
+    <button class="booster" id="bShuffle"><span class="big">⇄</span><span class="t">洗牌 1</span></button>
+  </div>
+
+  <div class="overlay" id="ovWin"><div class="card">
+    <div style="font-size:38px;line-height:1">🎉</div>
+    <h2>过关！</h2>
+    <p id="winDesc">大鹅都被你抓走了</p>
+    <button class="btn" id="btnNext">下一关</button>
+    <button class="btn ghost" id="btnWinLevels">返回选关</button>
+  </div></div>
+
+  <div class="overlay" id="ovLose"><div class="card">
+    <div style="font-size:38px;line-height:1">😵</div>
+    <h2 id="loseTitle">槽位满了</h2>
+    <p id="loseDesc">还差一点点，再来一次？</p>
+    <button class="btn" id="btnRetry">重玩本关</button>
+    <button class="btn ghost" id="btnUndoFromLose">撤销一步（1 次）</button>
+  </div></div>
+
+  <div class="overlay" id="ovLevels"><div class="card">
+    <h2>选择关卡</h2>
+    <p id="levelsDesc">全部脚本生成</p>
+    <div class="levels" id="levelGrid"></div>
+    <button class="btn ghost" id="btnCloseLevels">关闭</button>
+  </div></div>
+
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* =====================================================================
+   1) 图标 & 关卡数据（由 tools/build_html.py 注入）
+   ===================================================================== */
+const ICONS = /*__ICONS__*/;
+const DATA  = /*__LEVELS__*/;
+const TYPES = DATA.types;
+const SLOT  = DATA.slot;
+
+/* =====================================================================
+   2) 核心规则（纯逻辑，不碰 DOM，便于自动化验证）
+   —— 与 tools/gen_level.py 使用同一套几何口径：
+      x,y ∈ [0,1] 的方形堆区；y 自上而下；物件按 0.72 收缩矩形互相判定
+   ===================================================================== */
+// #region CORE
+function newState(level){
+  return {
+    level,
+    items: level.items.map((it,i)=>({
+      id:i, t:it.t, x:it.x, y:it.y, z:it.z, s:it.s, r:it.r, removed:false
+    })),
+    tray: [],              // 依序排列的物件 id
+    cleared: 0,
+    over: false,
+    win: false,
+    stuck: false
+  };
+}
+const halfOf = (st,it)=> st.level.baseSize * it.s * 0.36;
+
+/** 点 (x,y) 处最上层的物件（没有则 null） */
+function topAt(st, x, y){
+  let best = null;
+  for(const it of st.items){
+    if(it.removed) continue;
+    const h = halfOf(st,it);
+    if(Math.abs(x-it.x) <= h && Math.abs(y-it.y) <= h){
+      if(!best || it.z > best.z) best = it;
+    }
+  }
+  return best;
+}
+/** 该物件中心是否被更上层的物件压住 */
+function occluded(st, id){
+  const a = st.items[id], h = halfOf(st,a);
+  for(const b of st.items){
+    if(b.removed || b.z <= a.z) continue;
+    const hb = halfOf(st,b);
+    if(Math.abs(a.x-b.x) <= hb && Math.abs(a.y-b.y) <= hb) return true;
+  }
+  return false;
+}
+/** 槽位里同种类分组：插到同种类最后一个之后（真实手感） */
+function trayInsert(st, id){
+  const t = st.items[id].t;
+  let idx = st.tray.length;
+  for(let i=st.tray.length-1;i>=0;i--){
+    if(st.items[st.tray[i]].t === t){ idx = i+1; break; }
+  }
+  st.tray.splice(idx,0,id);
+  return idx;
+}
+/** 三消，返回被消掉的 id 列表 */
+function resolve(st){
+  let cleared = [];
+  let again = true;
+  while(again){
+    again = false;
+    const groups = {};
+    for(const id of st.tray) (groups[st.items[id].t] ||= []).push(id);
+    for(const t in groups){
+      if(groups[t].length >= 3){
+        const three = groups[t].slice(groups[t].length-3);   // 消最右的三个
+        st.tray = st.tray.filter(id=>!three.includes(id));
+        three.forEach(id=>{ st.items[id].removed = true; });
+        st.cleared += 3;
+        cleared = cleared.concat(three);
+        again = true;
+        break;
+      }
+    }
+  }
+  return cleared;
+}
+/** 场上（堆 + 槽）还有没有任何一种够 3 个 —— 不够就三消彻底停摆 */
+function canStillMatch(st){
+  const cnt = {};
+  for(const it of st.items){ if(!it.removed) cnt[it.t] = (cnt[it.t]||0) + 1; }
+  for(const id of st.tray){ const t = st.items[id].t; cnt[t] = (cnt[t]||0) + 1; }
+  return Object.keys(cnt).some(t => cnt[t] >= 3);
+}
+/** 拿走一个物件：返回 {slotIndex, clearIds, full, win, stuck, left} */
+function pick(st, id){
+  st.items[id].removed = true;
+  const slotIndex = trayInsert(st, id);
+  const clearIds = resolve(st);
+  const left = st.items.filter(i=>!i.removed).length;
+  st.win = left === 0 && st.tray.length === 0;
+  // 两种死法：堆空了槽里有剩；或者场上每种都不到 3 个（后段凑不出第三个）
+  st.stuck = !st.win && (left === 0 || !canStillMatch(st));
+  st.over  = !st.win && !st.stuck && st.tray.length > SLOT;
+  return { slotIndex, clearIds, full: st.over, win: st.win, stuck: st.stuck, left };
+}
+// #endregion CORE
+
+/* =====================================================================
+   3) 存档
+   ===================================================================== */
+const SAVE_KEY = 'zhuidaer_save_v1';
+/* 存档必须容错：手机端预览/无痕模式/沙箱 iframe 里 localStorage 会直接抛
+   SecurityError，一旦裸调就会让整个脚本挂掉、页面一片空白 */
+const store = (()=>{
+  let mem = {}, usable = true;
+  try { localStorage.setItem('__t','1'); localStorage.removeItem('__t'); }
+  catch(e){ usable = false; }
+  return {
+    get(k){ try { return usable ? localStorage.getItem(k) : (mem[k] ?? null); } catch(e){ return mem[k] ?? null; } },
+    set(k,v){ mem[k] = String(v); try { if(usable) localStorage.setItem(k,v); } catch(e){} }
+  };
+})();
+const save = {
+  max: +(store.get(SAVE_KEY) || 1) || 1,
+  set(v){ this.max = Math.max(this.max, v); store.set(SAVE_KEY, this.max); }
+};
+
+/* =====================================================================
+   4) 视图层
+   ===================================================================== */
+const pileEl = document.getElementById('pile');
+const heapEl = document.getElementById('heap');
+const trayEl = document.getElementById('tray');
+const toastEl = document.getElementById('toast');
+const elLv = document.getElementById('lvNum');
+const elLeft = document.getElementById('left');
+const elTrayCount = document.getElementById('trayCount');
+
+let st = null;          // 当前状态
+let nodes = new Map();  // id -> DOM
+let history = [];       // 撤销栈
+let boosters = {undo:1, out:1, shuffle:1};
+let busy = false;       // 动画期间锁输入
+let pileSize = 0;
+
+const clamp01 = v => Math.max(0, Math.min(1, v));
+
+function iconOf(t){ return ICONS[TYPES[t]]; }
+
+function toast(msg){
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>toastEl.classList.remove('on'), 1300);
+}
+
+/* --- 音效：用 WebAudio 合成，不占包体 --- */
+let actx = null;
+function beep(kind){
+  try{
+    if(!actx) actx = new (window.AudioContext||window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.connect(g); g.connect(actx.destination);
+    if(kind === 'pick'){ o.frequency.value = 620; g.gain.value = .06; }
+    else if(kind === 'match'){ o.frequency.value = 880; g.gain.value = .1; }
+    else { o.frequency.value = 220; g.gain.value = .1; }
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + (kind==='match'?.22:.11));
+    o.stop(actx.currentTime + (kind==='match'?.24:.14));
+  }catch(e){}
+}
+
+/* --- 计算堆区正方形边长 --- */
+function fitPile(){
+  const r = pileEl.getBoundingClientRect();
+  pileSize = Math.floor(Math.min(r.width, r.height));
+  heapEl.style.width = heapEl.style.height = pileSize + 'px';
+  layoutPile();
+}
+
+function px(it){                          // 物件像素尺寸
+  return st.level.baseSize * it.s * pileSize;
+}
+function itemPos(it){
+  // 关键：物件中心严格等于关卡里的归一化坐标，渲染与规则同一套几何口径
+  const size = px(it), half = size/2;
+  const cx = Math.min(pileSize - half - 1, Math.max(half + 1, it.x * pileSize));
+  const cy = Math.min(pileSize - half - 1, Math.max(half + 1, it.y * pileSize));
+  return { l: cx - half, t: cy - half, size };
+}
+
+/* --- 堆区布局 --- */
+function buildPile(){
+  heapEl.innerHTML = '';
+  nodes.clear();
+  const frag = document.createDocumentFragment();
+  for(const it of st.items){
+    if(it.removed) continue;
+    const d = document.createElement('div');
+    d.className = 'item';
+    const p = itemPos(it);
+    d.style.width = d.style.height = p.size + 'px';
+    d.style.left = p.l + 'px';
+    d.style.top  = p.t + 'px';
+    d.style.zIndex = it.z;
+    d.style.setProperty('--rot', it.r + 'deg');
+    d.dataset.id = it.id;
+    const img = document.createElement('img');
+    img.src = iconOf(it.t);
+    d.appendChild(img);
+    frag.appendChild(d);
+    nodes.set(it.id, d);
+  }
+  heapEl.appendChild(frag);
+}
+
+function layoutPile(){
+  if(!st) return;
+  for(const it of st.items){
+    const d = nodes.get(it.id);
+    if(!d) continue;
+    const p = itemPos(it);
+    d.style.width = d.style.height = p.size + 'px';
+    d.style.left = p.l + 'px';
+    d.style.top  = p.t + 'px';
+    d.style.zIndex = it.z;
+  }
+}
+
+/* --- 槽位布局 --- */
+const TRAY_PAD = 5, TRAY_GAP = 4;
+function cellMetrics(){
+  const w = trayEl.clientWidth - TRAY_PAD*2;
+  const cw = (w - TRAY_GAP*(SLOT-1)) / SLOT;
+  return {cw, x0: TRAY_PAD};
+}
+function cellCenter(i){
+  const m = cellMetrics();
+  return m.x0 + i*(m.cw + TRAY_GAP) + m.cw/2;
+}
+function tokenSize(){ return Math.floor(cellMetrics().cw - 4); }
+
+function buildTray(){
+  trayEl.querySelectorAll('.tok').forEach(n=>n.remove());
+  if(!st) return;
+  const ts = tokenSize();
+  st.tray.forEach((id,i)=>{
+    const it = st.items[id];
+    const d = document.createElement('div');
+    d.className = 'tok';
+    d.dataset.id = id;
+    d.style.width = d.style.height = ts + 'px';
+    d.style.left = (cellCenter(i) - ts/2) + 'px';
+    const img = document.createElement('img');
+    img.src = iconOf(it.t);
+    d.appendChild(img);
+    d.style.zIndex = 10 + i;
+    trayEl.appendChild(d);
+  });
+}
+function layoutTray(){
+  const ts = tokenSize();
+  trayEl.querySelectorAll('.tok').forEach((d,i)=>{
+    d.style.width = d.style.height = ts + 'px';
+    d.style.left = (cellCenter(i) - ts/2) + 'px';
+  });
+}
+
+function refreshHud(){
+  elLv.textContent = st.level.id;
+  elLeft.textContent = st.items.filter(i=>!i.removed).length;
+  elTrayCount.textContent = st.tray.length;
+  document.getElementById('bUndo').disabled    = boosters.undo <= 0 || history.length === 0;
+  document.getElementById('bOut').disabled     = boosters.out <= 0 || st.tray.length === 0;
+  document.getElementById('bShuffle').disabled = boosters.shuffle <= 0;
+  document.querySelector('#bUndo .t').textContent = '撤销 ' + boosters.undo;
+  document.querySelector('#bOut .t').textContent = '移出 ' + boosters.out;
+  document.querySelector('#bShuffle .t').textContent = '洗牌 ' + boosters.shuffle;
+}
+
+/* --- 开局 --- */
+function startLevel(id){
+  const lv = DATA.levels.find(l=>l.id === id) || DATA.levels[0];
+  st = newState(lv);
+  history = [];
+  boosters = {undo:1, out:1, shuffle:1};
+  nodes.clear();
+  document.getElementById('ovWin').classList.remove('on');
+  document.getElementById('ovLose').classList.remove('on');
+  document.getElementById('ovLevels').classList.remove('on');
+  document.getElementById('hint').textContent = lv.hint || '点最上面的物件，同种类凑满 3 个自动消除';
+  document.getElementById('loseTitle').textContent = '槽位满了';
+  document.getElementById('loseDesc').textContent = '还差一点点，再来一次？';
+  busy = false;
+  fitPile();
+  buildPile();
+  buildTray();
+  refreshHud();
+  requestAnimationFrame(()=>{ fitPile(); layoutPile(); buildTray(); });
+}
+
+/* --- 点击拾取 --- */
+heapEl.addEventListener('pointerdown', e=>{
+  if(!st || busy || st.over || st.win || st.stuck) return;
+  const r = heapEl.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  const ny = (e.clientY - r.top)  / r.height;
+  const target = topAt(st, nx, ny);
+  if(!target) return;
+  doPick(target.id);
+});
+
+function doPick(id){
+  const it = st.items[id];
+  // 撤销快照
+  history.push(JSON.parse(JSON.stringify({items:st.items, tray:st.tray, cleared:st.cleared})));
+  if(history.length > 12) history.shift();
+
+  const dom = nodes.get(id);
+  const from = dom ? dom.getBoundingClientRect() : null;
+
+  const r = pick(st, id);
+
+  // 飞入动画
+  if(dom && from){
+    const fly = document.createElement('div');
+    fly.className = 'flyer';
+    fly.style.left = from.left + 'px';
+    fly.style.top  = from.top + 'px';
+    fly.style.width = fly.style.height = from.width + 'px';
+    const img = document.createElement('img');
+    img.src = iconOf(it.t);
+    fly.appendChild(img);
+    document.body.appendChild(fly);
+    // 目标位置：该物件最终落位（先按 slotIndex 预估，消去后重排会在下一帧修正）
+    requestAnimationFrame(()=>{
+      const ts = tokenSize();
+      const tr = trayEl.getBoundingClientRect();
+      fly.style.left = (tr.left + cellCenter(r.slotIndex) - ts/2) + 'px';
+      fly.style.top  = (tr.top + 5) + 'px';
+      fly.style.width = fly.style.height = ts + 'px';
+      fly.style.transform = 'scale(1)';
+    });
+    setTimeout(()=>fly.remove(), 380);
+    dom.remove();
+    nodes.delete(id);
+  }
+  beep('pick');
+
+  // 先补上槽位里的这一颗（带动画），再处理三消
+  const ts = tokenSize();
+  const tok = document.createElement('div');
+  tok.className = 'tok pop';
+  tok.style.width = tok.style.height = ts + 'px';
+  tok.style.left = (cellCenter(r.slotIndex) - ts/2) + 'px';
+  const timg = document.createElement('img');
+  timg.src = iconOf(it.t);
+  tok.appendChild(timg);
+  trayEl.appendChild(tok);
+
+  busy = true;
+  setTimeout(()=>{
+    buildTray();          // 按最终状态重建（含三消后的重排）
+    trayEl.querySelectorAll('.tok').forEach(d=>d.classList.add('pop'));
+    if(r.clearIds.length){
+      beep('match');
+      const ids = r.clearIds;
+      trayEl.querySelectorAll('.tok').forEach(d=>{
+        if(ids.includes(+d.dataset.id)) d.classList.add('out');
+      });
+      setTimeout(()=>{
+        buildTray(); refreshHud();
+        finishTurn(r);
+      }, 240);
+    } else {
+      refreshHud();
+      finishTurn(r);
+    }
+  }, 60);
+}
+
+function finishTurn(r){
+  busy = false;
+  refreshHud();
+  if(r.win){
+    save.set(st.level.id + 1);
+    const next = DATA.levels.find(l=>l.id === st.level.id + 1);
+    document.getElementById('winDesc').textContent =
+      next ? `大鹅都被你抓走了，解锁第 ${next.id} 关` : '恭喜通关全部 ' + DATA.levels.length + ' 关！';
+    document.getElementById('btnNext').style.display = next ? '' : 'none';
+    document.getElementById('ovWin').classList.add('on');
+    return;
+  }
+  if(r.stuck){
+    document.getElementById('loseTitle').textContent = '凑不成了…';
+    document.getElementById('loseDesc').textContent = r.left > 0
+      ? `堆里还剩 ${r.left} 个，可每种都不到 3 个，再也凑不出第三个`
+      : `堆已经清空了，槽里这 ${st.tray.length} 个凑不成三个`;
+    document.getElementById('btnUndoFromLose').style.display = boosters.undo > 0 ? '' : 'none';
+    document.getElementById('btnUndoFromLose').textContent = `撤销一步（${boosters.undo} 次）`;
+    document.getElementById('ovLose').classList.add('on');
+    return;
+  }
+  if(r.full){
+    document.getElementById('ovLose').classList.add('on');
+    document.getElementById('btnUndoFromLose').style.display = boosters.undo > 0 ? '' : 'none';
+    document.getElementById('btnUndoFromLose').textContent = `撤销一步（${boosters.undo} 次）`;
+    return;
+  }
+  if(st.tray.length === SLOT) toast('槽位只剩 1 格了！');
+}
+
+/* --- 道具 --- */
+document.getElementById('bUndo').onclick = ()=>{
+  if(boosters.undo <= 0 || !history.length) return;
+  boosters.undo--;
+  const snap = history.pop();
+  Object.assign(st, snap, {over:false, win:false, stuck:false});
+  document.getElementById('ovLose').classList.remove('on');
+  nodes.clear();
+  buildPile(); buildTray(); refreshHud();
+  toast('已撤销一步');
+};
+
+document.getElementById('bOut').onclick = ()=>{
+  if(boosters.out <= 0 || !st.tray.length || busy) return;
+  boosters.out--;
+  const take = st.tray.slice(0, Math.min(3, st.tray.length));
+  st.tray = st.tray.filter(id=>!take.includes(id));
+  let maxZ = Math.max(...st.items.map(i=>i.z));
+  take.forEach((id,k)=>{
+    const it = st.items[id];
+    it.removed = false;
+    it.x = 0.5 + (Math.random()-0.5)*0.5;
+    it.y = 0.18 + Math.random()*0.16;
+    it.z = maxZ + k + 1;
+  });
+  busy = true;
+  nodes.clear();
+  buildPile(); buildTray(); refreshHud();
+  setTimeout(()=>{busy=false;}, 300);
+  toast('已移出 ' + take.length + ' 个到堆顶');
+};
+
+document.getElementById('bShuffle').onclick = ()=>{
+  if(boosters.shuffle <= 0 || busy) return;
+  boosters.shuffle--;
+  const live = st.items.filter(i=>!i.removed);
+  const pts = [];
+  for(const it of live){
+    // 以当前位置为中心小范围打散，保留层的上下关系
+    it.x = clamp01(0.5 + (it.x-0.5) + (Math.random()-0.5)*0.34);
+    it.y = clamp01(0.5 + (it.y-0.5) + (Math.random()-0.5)*0.34);
+  }
+  layoutPile(); refreshHud();
+  beep('shuffle');
+  toast('洗牌完成');
+};
+
+/* --- 选关 --- */
+document.getElementById('btnLevels').onclick = ()=>{
+  const grid = document.getElementById('levelGrid');
+  grid.innerHTML = '';
+  DATA.levels.forEach(l=>{
+    const b = document.createElement('button');
+    b.className = 'lv' + (l.id < save.max ? ' done' : '') + (l.id > save.max ? ' lock' : '');
+    b.textContent = l.id;
+    b.onclick = ()=>{ if(l.id <= save.max) startLevel(l.id); };
+    grid.appendChild(b);
+  });
+  document.getElementById('ovLevels').classList.add('on');
+};
+document.getElementById('btnCloseLevels').onclick = ()=>document.getElementById('ovLevels').classList.remove('on');
+document.getElementById('btnRestart').onclick = ()=>startLevel(st ? st.level.id : 1);
+document.getElementById('btnRetry').onclick = ()=>startLevel(st.level.id);
+document.getElementById('btnNext').onclick = ()=>startLevel(st.level.id + 1);
+document.getElementById('btnWinLevels').onclick = ()=>{
+  document.getElementById('ovWin').classList.remove('on');
+  document.getElementById('btnLevels').click();
+};
+document.getElementById('btnUndoFromLose').onclick = ()=>document.getElementById('bUndo').click();
+
+window.addEventListener('resize', ()=>{ if(st){ fitPile(); buildTray(); } });
+if(window.ResizeObserver){
+  const ro = new ResizeObserver(()=>{ if(st && !busy){ fitPile(); layoutPile(); } });
+  ro.observe(pileEl);
+}
+
+/* --- 开发自检：?selftest=1 时用关卡自带的解走一遍，验证运行时规则 --- */
+if(location.search.includes('selftest')){
+  const out = [];
+  for(const lv of DATA.levels){
+    const s = newState(lv);
+    let ok = true, msg = '';
+    if(!lv.unsolvable){
+      for(let k=0;k<lv.solution.length;k++){
+        const id = lv.solution[k];
+        const top = topAt(s, s.items[id].x, s.items[id].y);
+        if(!top || top.id !== id){ ok=false; msg=`step ${k}: expect ${id} got ${top&&top.id}`; break; }
+        const r = pick(s, id);
+        if(s.tray.length > SLOT){ ok=false; msg=`step ${k}: tray overflow ${s.tray.length}`; break; }
+        if(r.full && k < lv.solution.length-1){ ok=false; msg=`step ${k}: early lose`; break; }
+      }
+      if(ok && !s.win){ ok=false; msg='not cleared'; }
+      out.push(`L${lv.id} ${ok?'PASS':'FAIL '+msg}`);
+    }else{
+      // 死关没有解法：用"优先补三消"的打法一路点到底，断言永远赢不了
+      let guard = 0;
+      while(guard++ < s.items.length + 20){
+        const cs = s.items.filter(i=>!i.removed && !occluded(s,i.id));
+        if(!cs.length) break;
+        const score = i=>s.tray.filter(t=>s.items[t].t === i.t).length;
+        const c2 = cs.filter(i=>score(i)===2), c1 = cs.filter(i=>score(i)===1);
+        const pool = c2.length ? c2 : (c1.length ? c1 : cs);
+        const best = pool.reduce((a,b)=>{
+          const sa=score(a), sb=score(b);
+          return (sa>sb || (sa===sb && a.z>b.z)) ? a : b;
+        });
+        const r = pick(s, best.id);
+        if(r.win || r.full || r.stuck) break;
+      }
+      if(s.win){ ok=false; msg='死关竟然通关了（说明数据错了）'; }
+      const left = s.items.filter(i=>!i.removed).length;
+      out.push(`L${lv.id} ${ok?'PASS（死关：后段每种都不到 3 个，剩 '+left+' 个、槽 '+s.tray.length+' 个凑不成三）':'FAIL '+msg}`);
+    }
+  }
+  console.log('%c'+out.join('\n'), 'font-family:monospace');
+}
+
+/* --- 启动 --- */
+document.getElementById('levelsDesc').textContent = DATA.levels.length + ' 关 · 全部脚本生成';
+/* 兜底：任何未捕获错误都直接显示在页面上，手机上不再"莫名其妙一片空白" */
+window.addEventListener('error', function(ev){
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:10px;z-index:9999;'
+    + 'background:#fff1f0;color:#a8071a;border:1px solid #ffa39e;border-radius:10px;'
+    + 'padding:10px 12px;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;';
+  d.textContent = '脚本出错：' + (ev.message || ev.type)
+    + '\n' + (ev.filename || '') + ':' + (ev.lineno || '');
+  document.body.appendChild(d);
+});
+
+try {
+  startLevel(save.max > DATA.levels.length ? 1 : save.max);
+} catch (e) {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:10px;z-index:9999;'
+    + 'background:#fff1f0;color:#a8071a;border:1px solid #ffa39e;border-radius:10px;'
+    + 'padding:10px 12px;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;';
+  d.textContent = '启动失败：' + (e && e.message ? e.message : e);
+  document.body.appendChild(d);
+}
+</script>
+</body>
+</html>
