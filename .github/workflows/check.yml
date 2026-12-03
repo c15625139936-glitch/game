@@ -1,0 +1,46 @@
+name: verify
+
+# 触发时机：每次推到 main、每个 PR、以及手动点一下
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉代码
+        uses: actions/checkout@v4
+
+      - name: 装 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 重新生成关卡与原型（纯标准库，无第三方依赖）
+        run: |
+          python3 tools/gen_level.py
+          python3 tools/build_html.py
+
+      - name: 配置校验（结构/字段/种类越界/死关条件）
+        run: node tools/check_config.js
+
+      - name: 运行时自检（可解关逐步回放、死关孤件）
+        run: node tools/test_core.js
+
+      - name: 生成物漂移检查（提交的产物必须能由脚本重现）
+        run: |
+          if ! git diff --quiet; then
+            echo "::error::生成物与提交不一致：请在本地跑 tools/preflight.sh 后一起提交"
+            git diff --stat
+            exit 1
+          fi
+
+      - name: 上传可玩原型（构建产物，30 天保留）
+        uses: actions/upload-artifact@v4
+        with:
+          name: prototype-html
+          path: 抓大鹅-可玩原型.html
+          retention-days: 30
