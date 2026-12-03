@@ -752,7 +752,10 @@ window.addEventListener('error', function(ev){
 });
 
 try {
-  startLevel(save.max > DATA.levels.length ? 1 : save.max);
+  const qLevel = parseInt(new URLSearchParams(location.search).get('level') || '0', 10);
+  startLevel((qLevel >= 1 && qLevel <= DATA.levels.length)
+    ? qLevel
+    : (save.max > DATA.levels.length ? 1 : save.max));
 } catch (e) {
   const d = document.createElement('div');
   d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:10px;z-index:9999;'
