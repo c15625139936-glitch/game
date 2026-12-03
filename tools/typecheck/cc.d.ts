@@ -5,7 +5,8 @@ declare module 'cc' {
   export class Vec3 { x: number; y: number; z: number; constructor(x?: number, y?: number, z?: number); }
   export class Color { constructor(r?: number, g?: number, b?: number, a?: number); }
   export class Node {
-    name: string; active: boolean; angle: number; children: Node[];
+    name: string; active: boolean; angle: number; layer: number;
+    parent: Node | null; position: Vec3; children: Node[];
     constructor(name?: string);
     addChild(n: Node): void;
     removeAllChildren(): void;
@@ -31,8 +32,8 @@ declare module 'cc' {
   export class Label {
     string: string; fontSize: number; lineHeight: number; color: Color;
     horizontalAlign: number; verticalAlign: number;
-    static HorizontalAlign: { CENTER: number };
-    static VerticalAlign: { CENTER: number };
+    static HorizontalAlign: { LEFT: number; CENTER: number; RIGHT: number };
+    static VerticalAlign: { TOP: number; CENTER: number; BOTTOM: number };
   }
   export class Graphics {
     fillColor: Color; strokeColor: Color; lineWidth: number;

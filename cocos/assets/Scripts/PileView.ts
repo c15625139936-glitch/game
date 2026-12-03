@@ -30,6 +30,7 @@ export class PileView extends Component {
 
     /** 创建整堆物件 */
     init(level: LevelData, side: number, frames: Map<string, SpriteFrame>, types: string[]) {
+        this.node.children.forEach(c => c.destroy());
         this.node.removeAllChildren();
         this.items = [];
         this.baseSize = level.baseSize;

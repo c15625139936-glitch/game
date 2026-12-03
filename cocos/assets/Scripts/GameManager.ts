@@ -18,6 +18,7 @@ import { LevelManager } from './LevelManager';
 import { PileView } from './PileView';
 import { TrayView } from './TrayView';
 import { PP, AudioManager } from './Platform';
+import { PerfHUD } from './PerfHUD';
 
 const { ccclass } = _decorator;
 
@@ -53,9 +54,12 @@ export class GameManager extends Component {
     private loseTitle: Label = null;
     private loseDesc: Label = null;
     private lblTip: Label = null;
+    private perf: PerfHUD = null;
 
     // ---------------------------------------------------------------- 生命周期
     onLoad() {
+        console.log('[GM] onLoad 开始');
+
         AudioManager.init(this.node);
         const vs = view.getVisibleSize();
         const ut = this.node.getComponent(UITransform) || this.node.addComponent(UITransform);
@@ -65,6 +69,10 @@ export class GameManager extends Component {
 
         this.buildBackground(vs.width, vs.height);
         this.buildLayout(vs.width, vs.height);
+        const perfNode = this.node.parent ? this.node.parent.getChildByName('Perf') : null;
+        this.perf = perfNode ? perfNode.getComponent(PerfHUD) : null;
+        (globalThis as any).__goStress = (id?: number) => this.startLevel(id || 2);
+
 
         LevelManager.load()
             .then(() => LevelManager.preloadFrames())
@@ -226,6 +234,18 @@ export class GameManager extends Component {
         this.pile.init(this.level, this.pileSide, LevelManager.frames(), LevelManager.types());
         this.tray.clearAll();
         this.updateHud();
+        this.perf?.beginRound(this.level.items.length);
+
+        // [STRESS] 压力模式：Console 里执行 __stress = 1 打开，每局 0.3s 自动结算并切到第 2 关
+        if ((globalThis as any).__stress && this.perf && (this.perf as any).round <= 20) {
+            const next = LevelManager.levelCount() >= 2 ? 2 : 1;
+            setTimeout(() => {
+                this.perf?.endRound();
+                if ((this.perf as any).round < 20) this.startLevel(next);
+                else { (globalThis as any).__stress = undefined; console.log('[STRESS] 20 局跑完，已自动停机'); }
+            }, 1200);
+        }
+
     }
 
     // ---------------------------------------------------------------- 输入
@@ -325,6 +345,7 @@ export class GameManager extends Component {
             this.winDesc.string = this.level.id >= LevelManager.levelCount()
                 ? '全部关卡通关，可以换皮上线了'
                 : '解锁第 ' + (this.level.id + 1) + ' 关';
+            this.perf?.endRound();
             this.show(this.winPanel);
             return;
         }
@@ -332,12 +353,14 @@ export class GameManager extends Component {
         // 死关的收尾就发生在这里：后段挖到的都是每人一份的孤儿件
         if (!this.canStillMatch()) {
             const left = this.pile.remaining();
+            this.perf?.endRound();
             this.showLose('凑不成了…', left > 0
                 ? '堆里还剩 ' + left + ' 个，可每种都不到 3 个，再也凑不出第三个'
                 : '堆已经清空了，槽里这 ' + this.trayIds.length + ' 个凑不成三个');
             return;
         }
         if (this.trayIds.length > this.slotCount) {
+            this.perf?.endRound();
             this.showLose('槽位满了', '还差一点点，再来一次？');
         }
     }

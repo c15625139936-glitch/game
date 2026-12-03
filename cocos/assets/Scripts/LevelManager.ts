@@ -31,8 +31,8 @@ export class LevelManager {
         if (!this._file) return Promise.reject('load levels first');
         const types = this._file.types;
         const jobs = types.map(name => new Promise<void>((res) => {
-            resources.load('textures/items/' + name, SpriteFrame, (err, sf) => {
-                if (!err && sf) this._frames.set(name, sf);
+            resources.load('textures/items/' + name + '/spriteFrame', SpriteFrame, (err, sf) => {
+                if (!err && sf) this._frames.set(name, sf); else console.warn('[LV] 贴图失败', name, err);
                 res();
             });
         }));

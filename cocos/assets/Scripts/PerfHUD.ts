@@ -1,15 +1,9 @@
 /**
- * PerfHUD.ts —— 真机性能面板 + 连玩 20 局记录（脚本生成 UI，不用改场景）
+ * PerfHUD.ts —— 性能面板 + 连玩 20 局记录（脚本生成 UI，不用改场景）
  *
- * 用法：挂在任意常驻节点（Canvas 或 GameRoot）上即可，GameManager 不用动。
- *   1) 场景里新建空节点 Perf，添加组件 PerfHUD；
- *   2) 真机预览时左上角会显示 FPS / 堆内存 / 剩余物件；
- *   3) 每局开始调 beginRound()、结束调 endRound()，日志会打一行
- *      [PERF] round=3 fps(avg/min)=58/41 heap=3.4MB peak=4.1MB objects=400
- *
- * 判据（写死在这里，避免自己骗自己）：
- *   - 平均 FPS >= 50，最低帧 >= 30
- *   - 第 20 局的堆内存不超过第 1 局的 1.3 倍
+ * 用法：挂在常驻节点 Perf 上（与 GameRoot 同为 Canvas 子节点）
+ *   beginRound() / endRound() 由 GameManager 调用；
+ *   第 20 局结束自动汇总，判据：前 5 局均值 vs 后 5 局均值，增长 < 10% 为 PASS。
  */
 import { _decorator, Component, Label, Node, Color, UITransform, view } from 'cc';
 
@@ -20,7 +14,6 @@ interface RoundStat { fpsSum: number; frames: number; minFps: number; heapStart:
 
 @ccclass('PerfHUD')
 export class PerfHUD extends Component {
-    /** 不拖着的话脚本自己建一个 Label，零配置可用 */
     @property(Label)
     label: Label = null!;
 
@@ -33,17 +26,26 @@ export class PerfHUD extends Component {
     private history: RoundStat[] = [];
 
     onLoad() {
+        const canvas = (this.node.parent ?? this.node) as Node;
+        const ct = canvas.getComponent(UITransform);
         if (!this.label) {
             const n = new Node('PerfLabel');
-            this.node.addChild(n);
+            canvas.addChild(n);
+            n.layer = canvas.layer;
             const ut = n.addComponent(UITransform);
-            ut.setContentSize(320, 90);
+            ut.setAnchorPoint(0, 1);
+            ut.setContentSize(360, 60);
             const l = n.addComponent(Label);
             l.fontSize = 18;
             l.lineHeight = 22;
+            l.horizontalAlign = Label.HorizontalAlign.LEFT;
             l.color = new Color(255, 90, 90, 255);
-            n.setPosition(-view.getVisibleSize().width / 2 + 170, view.getVisibleSize().height / 2 - 60, 0);
+            const w = ct ? ct.contentSize.width : view.getVisibleSize().width;
+            const h = ct ? ct.contentSize.height : view.getVisibleSize().height;
+            n.setPosition(-w / 2 + 12, h / 2 - 12, 0);
+            n.setSiblingIndex(canvas.children.length - 1);
             this.lbl = l;
+            console.log('[PERF] label pos=' + n.position.toString() + ' canvas=' + w + 'x' + h + ' layer=' + n.layer);
         } else {
             this.lbl = this.label;
         }
@@ -57,24 +59,32 @@ export class PerfHUD extends Component {
         this.log('begin round=' + this.round + (total ? ' objects=' + total : ''));
     }
 
-    /** 结束（过关/失败）调一次；不调也会在 20 局后自动汇总 */
+    /** 结束（过关/失败）调一次 */
     endRound() {
         if (!this.stat) return;
         const s = this.stat;
         const avg = s.frames ? s.fpsSum / s.frames : 0;
         this.history.push(s);
-        this.log(`round=${this.round} fps(avg/min)=${avg.toFixed(0)}/${s.minFps === 999 ? '--' : s.minFps.toFixed(0)}`
-            + ` heap=${(s.heapStart / 1048576).toFixed(1)}MB peak=${(s.heapPeak / 1048576).toFixed(1)}MB`);
+        this.log('round=' + this.round + ' fps(avg/min)=' + avg.toFixed(0) + '/'
+            + (s.minFps === 999 ? '--' : s.minFps.toFixed(0))
+            + ' heap=' + (s.heapStart / 1048576).toFixed(1) + 'MB peak=' + (s.heapPeak / 1048576).toFixed(1) + 'MB');
         this.stat = null;
-        if (this.round >= 20) this.summary();
+        if (this.round === 20) this.summary();
     }
 
+    /** 窗口均值比单点更抗 GC 噪声 */
     private summary() {
-        const first = this.history[0];
-        const last = this.history[this.history.length - 1];
-        const growth = first ? (last.heapStart / Math.max(first.heapStart, 1) - 1) * 100 : 0;
-        const ok = growth < 30;
-        this.log(`20 局汇总：堆增长 ${growth.toFixed(1)}% -> ${ok ? 'PASS（无可观察泄漏）' : 'FAIL（查节点/贴图未释放）'}`);
+        const n = Math.min(5, this.history.length);
+        const head = this.history.slice(0, n);
+        const tail = this.history.slice(-n);
+        const avg = (arr: RoundStat[]) => arr.reduce((acc, x) => acc + x.heapStart, 0) / Math.max(arr.length, 1);
+        const a = avg(head);
+        const b = avg(tail);
+        const growth = a > 0 ? (b / a - 1) * 100 : 0;
+        const ok = growth < 10;
+        this.log('20 局汇总：前' + n + '局均值' + (a / 1048576).toFixed(1) + 'MB -> 后' + n + '局均值'
+            + (b / 1048576).toFixed(1) + 'MB，增长' + growth.toFixed(1) + '% -> '
+            + (ok ? 'PASS（无可观察泄漏）' : 'FAIL（疑似泄漏，查节点未 destroy）'));
     }
 
     private heapMB(): number {
@@ -99,7 +109,7 @@ export class PerfHUD extends Component {
             this.stat.heapPeak = Math.max(this.stat.heapPeak, this.heapMB());
         }
         const mb = this.heapMB();
-        this.lbl.string = `FPS ${this.fps.toFixed(0)}  HEAP ${(mb / 1048576).toFixed(1)}MB`;
+        this.lbl.string = 'FPS ' + this.fps.toFixed(0) + '  HEAP ' + (mb / 1048576).toFixed(1) + 'MB';
     }
 
     private log(msg: string) {
