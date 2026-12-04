@@ -68,7 +68,16 @@ async ([level, rounds, frameMs]) => {
 
 async def main():
     async with async_playwright() as pw:
-        b = await pw.chromium.launch(executable_path="/usr/local/bin/chromium",
+        exe = os.environ.get("BROWSER_EXE")
+        if not exe:
+            for c in ("/usr/local/bin/chromium",
+                      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                      "/Applications/Chromium.app/Contents/MacOS/Chromium"):
+                if os.path.exists(c):
+                    exe = c
+                    break
+        kw = {"executable_path": exe} if exe else {}
+        b = await pw.chromium.launch(**kw,
                                      args=["--no-sandbox", "--enable-precise-memory-info"])
         p = await b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
         errs = []
