@@ -30,6 +30,14 @@ jobs:
       - name: 运行时自检（可解关逐步回放、死关孤件）
         run: node tools/test_core.js
 
+      - name: 类型检查（tsc --noEmit）
+        run: |
+          npx --yes -p typescript@5.4 tsc --noEmit \
+            --target es2017 --lib es2019,dom --module esnext \
+            --moduleResolution bundler --experimentalDecorators \
+            --skipLibCheck --strict false \
+            tools/typecheck/cc.d.ts cocos/assets/Scripts/*.ts
+
       - name: 生成物漂移检查（提交的产物必须能由脚本重现）
         run: |
           if ! git diff --quiet; then

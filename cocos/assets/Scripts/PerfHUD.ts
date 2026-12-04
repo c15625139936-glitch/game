@@ -5,12 +5,12 @@
  *   beginRound() / endRound() 由 GameManager 调用；
  *   第 20 局结束自动汇总，判据：前 5 局均值 vs 后 5 局均值，增长 < 10% 为 PASS。
  */
-import { _decorator, Component, Label, Node, Color, UITransform, view } from 'cc';
+import { _decorator, Component, Label, Node, Color, UITransform, view, director } from 'cc';
 
 const { ccclass, property } = _decorator;
 declare const performance: any;
 
-interface RoundStat { fpsSum: number; frames: number; minFps: number; heapStart: number; heapPeak: number; }
+interface RoundStat { fpsSum: number; frames: number; minFps: number; heapStart: number; heapPeak: number; nodeStart: number; }
 
 @ccclass('PerfHUD')
 export class PerfHUD extends Component {
@@ -55,7 +55,7 @@ export class PerfHUD extends Component {
     /** 开局调一次 */
     beginRound(total?: number) {
         this.round++;
-        this.stat = { fpsSum: 0, frames: 0, minFps: 999, heapStart: this.heapMB(), heapPeak: 0 };
+        this.stat = { fpsSum: 0, frames: 0, minFps: 999, heapStart: this.heapMB(), heapPeak: 0, nodeStart: this.nodeCount() };
         this.log('begin round=' + this.round + (total ? ' objects=' + total : ''));
     }
 
@@ -67,7 +67,7 @@ export class PerfHUD extends Component {
         this.history.push(s);
         this.log('round=' + this.round + ' fps(avg/min)=' + avg.toFixed(0) + '/'
             + (s.minFps === 999 ? '--' : s.minFps.toFixed(0))
-            + ' heap=' + (s.heapStart / 1048576).toFixed(1) + 'MB peak=' + (s.heapPeak / 1048576).toFixed(1) + 'MB');
+            + ' heap=' + (s.heapStart / 1048576).toFixed(1) + 'MB peak=' + (s.heapPeak / 1048576).toFixed(1) + 'MB' + ' nodes=' + s.nodeStart);
         this.stat = null;
         if (this.round === 20) this.summary();
     }
@@ -87,9 +87,29 @@ export class PerfHUD extends Component {
             + (ok ? 'PASS（无可观察泄漏）' : 'FAIL（疑似泄漏，查节点未 destroy）'));
     }
 
+    /** 堆内存：小游戏 JS 环境没有 performance.memory，要走 wx / tt 的 getPerformance() */
     private heapMB(): number {
-        const m = typeof performance !== 'undefined' && performance.memory;
-        return m ? m.usedJSHeapSize : 0;
+        const g: any = globalThis as any;
+        const perf = (g.wx && g.wx.getPerformance && g.wx.getPerformance())
+            || (g.tt && g.tt.getPerformance && g.tt.getPerformance());
+        const m = (perf && perf.memory)
+            || (typeof performance !== 'undefined' && (performance as any).memory);
+        if (!m) return 0;
+        return m.usedJSHeapSize || m.totalJSHeapSize || 0;
+    }
+
+    /** 场景节点总数——Cocos 侧真正会泄漏的东西，原型测不到 */
+    private nodeCount(): number {
+        const scene = director.getScene();
+        if (!scene) return 0;
+        let n = 0;
+        const walk = (node: any) => {
+            n++;
+            const cs = node.children;
+            for (let i = 0; i < cs.length; i++) walk(cs[i]);
+        };
+        walk(scene);
+        return n;
     }
 
     update(dt: number) {
@@ -109,7 +129,7 @@ export class PerfHUD extends Component {
             this.stat.heapPeak = Math.max(this.stat.heapPeak, this.heapMB());
         }
         const mb = this.heapMB();
-        this.lbl.string = 'FPS ' + this.fps.toFixed(0) + '  HEAP ' + (mb / 1048576).toFixed(1) + 'MB';
+        this.lbl.string = 'FPS ' + this.fps.toFixed(0) + '  HEAP ' + (mb / 1048576).toFixed(1) + 'MB' + '  N ' + this.nodeCount();
     }
 
     private log(msg: string) {

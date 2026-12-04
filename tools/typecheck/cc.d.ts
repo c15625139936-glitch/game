@@ -55,6 +55,7 @@ declare module 'cc' {
   }
   export const NodeEventType: { TOUCH_START: any; TOUCH_END: any; TOUCH_CANCEL: any };
   export const view: { getVisibleSize(): { width: number; height: number } };
+  export const director: { getScene(): Node | null };
   export const sys: { localStorage: { getItem(k: string): string; setItem(k: string, v: string): void } };
   export const resources: { load(path: string, type: any, cb: (err: any, a: any) => void): void };
   export function tween(target: any): any;

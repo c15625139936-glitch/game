@@ -56,6 +56,16 @@ export class PP {
         if (api.shareAppMessage) api.shareAppMessage({ title, imageUrl });
     }
 
+    /** 当前平台广告位；还是占位值就当没有，直接跳过，避免真机「无填充」报错 */
+    private static adUnitId(): string {
+        const id = this.platform() === 'douyin' ? AD_UNIT.douyin : AD_UNIT.wechat;
+        if (!id || /x{6,}/i.test(id)) {
+            console.warn('[ad] adUnitId 仍是占位值：' + id);
+            return '';
+        }
+        return id;
+    }
+
     private static _rewarded: AnyObj = null;
 
     /** 激励视频：回调 true 表示完整看完，可以发奖励 */
@@ -63,7 +73,8 @@ export class PP {
         const api = host();
         if (!api || !api.createRewardedVideoAd) { onResult(false); return; }
 
-        const unitId = this.platform() === 'douyin' ? AD_UNIT.douyin : AD_UNIT.wechat;
+        const unitId = this.adUnitId();
+        if (!unitId) { onResult(false); return; }
         if (!this._rewarded) {
             this._rewarded = api.createRewardedVideoAd({ adUnitId: unitId });
             this._rewarded.onClose((res: AnyObj) => {
@@ -89,11 +100,13 @@ export class PP {
         const api = host();
         if (!api || !api.createBannerAd) return;
         if (!show) { if (this._banner) this._banner.hide(); return; }
+        const unitId = this.adUnitId();
+        if (!unitId) return;
         if (!this._banner) {
             const info = api.getSystemInfoSync();
             const w = Math.max(info.windowWidth * 0.7, 300);
             this._banner = api.createBannerAd({
-                adUnitId: AD_UNIT.wechat,
+                adUnitId: unitId,
                 style: { left: (info.windowWidth - w) / 2, top: info.windowHeight - 100, width: w },
             });
         }
