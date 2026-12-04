@@ -92,27 +92,49 @@ export class GameManager extends Component {
         bg.setSiblingIndex(0);
     }
 
+    /** 刘海 / 底部横条安全区，px -> 设计单位（浏览器预览下为 0） */
+    private safeInsets(): { top: number; bottom: number } {
+        const h = view.getVisibleSize().height;
+        const g: any = typeof globalThis !== 'undefined' ? (globalThis as any) : {};
+        const si = (g.wx && g.wx.getSystemInfoSync) ? g.wx.getSystemInfoSync() : null;
+        if (!si || !si.safeArea || !si.screenHeight) return { top: 0, bottom: 0 };
+        const k = h / si.screenHeight;
+        return {
+            top: Math.max(0, si.safeArea.top * k),
+            bottom: Math.max(0, (si.screenHeight - si.safeArea.bottom) * k),
+        };
+    }
+
     private buildLayout(w: number, h: number) {
         const top = h / 2, bottom = -h / 2;
+        const safe = this.safeInsets();
+        const padTop = safe.top + 16;
+        const padBottom = safe.bottom + 16;
 
         // ---- 顶栏：三个胶囊平均分布
-        const pw = Math.min(168, (w - 48) / 3);
-        const totalW = pw * 3 + 24;
-        this.lblLevel = this.makePill(-totalW / 2 + pw / 2, top - 56, pw, 58, '关卡 1');
-        this.lblLeft = this.makePill(0, top - 56, pw, 58, '剩余 0');
-        this.lblSlot = this.makePill(totalW / 2 - pw / 2, top - 56, pw, 58, '槽位 0/7');
+        const pillH = 76;
+        const pw = Math.min(196, (w - 40) / 3);
+        const totalW = pw * 3 + 20;
+        const pillY = top - padTop - pillH / 2;
+        this.lblLevel = this.makePill(-totalW / 2 + pw / 2, pillY, pw, pillH, '关卡 1');
+        this.lblLeft = this.makePill(0, pillY, pw, pillH, '剩余 0');
+        this.lblSlot = this.makePill(totalW / 2 - pw / 2, pillY, pw, pillH, '槽位 0/7');
 
-        // ---- 槽位 / 道具区
-        const trayH = Math.min(112, h * 0.11);
-        const trayW = Math.min(w - 40, 660);
-        const trayY = bottom + 190;
-        const boosterY = bottom + 70;
+        // ---- 底部：按钮 -> 槽位 -> 提示，自下而上排，堆区吃掉剩下的空间
+        const btnH = 96;
+        const bw = Math.min(190, (w - 60) / 3);
+        const btnY = bottom + padBottom + btnH / 2;
+
+        const trayH = Math.min(150, h * 0.10);
+        const trayW = Math.min(w - 32, 660);
+        const trayY = btnY + btnH / 2 + 28 + trayH / 2;
+        const tipY = trayY + trayH / 2 + 40;
 
         // ---- 堆区：正方形（关键！非正方形会破坏关卡的可解性保证）
-        const availTop = top - 104;
-        const availBottom = trayY + trayH / 2 + 40;
-        this.pileSide = Math.max(280, Math.min(w - 40, availTop - availBottom));
-        const pileY = (availTop + availBottom) / 2;
+        const bandTop = pillY - pillH / 2 - 24;
+        const bandBottom = tipY + 30;
+        this.pileSide = Math.max(280, Math.min(w - 24, bandTop - bandBottom));
+        const pileY = (bandTop + bandBottom) / 2;
 
         const table = new Node('table');
         table.addComponent(UITransform).setContentSize(this.pileSide + 24, this.pileSide + 24);
@@ -146,20 +168,19 @@ export class GameManager extends Component {
 
         // ---- 操作提示
         const tip = new Node('tip');
-        tip.addComponent(UITransform).setContentSize(w - 40, 32);
+        tip.addComponent(UITransform).setContentSize(w - 40, 36);
         const tl = tip.addComponent(Label);
         tl.string = '点最上面的物件，同种类凑满 3 个自动消除';
         this.lblTip = tl;
-        tl.fontSize = 22; tl.lineHeight = 28; tl.color = C.ink2;
+        tl.fontSize = 26; tl.lineHeight = 34; tl.color = C.ink2;
         tl.horizontalAlign = Label.HorizontalAlign.CENTER;
-        tip.setPosition(0, trayY + trayH / 2 + 24);
+        tip.setPosition(0, tipY);
         this.node.addChild(tip);
 
         // ---- 道具按钮
-        const bw = Math.min(160, (w - 80) / 3);
-        this.makeButton('撤销', -(bw + 12), boosterY, bw, 92, () => this.useUndo(), 'undo');
-        this.makeButton('移出', 0, boosterY, bw, 92, () => this.useMoveOut(), 'moveOut');
-        this.makeButton('洗牌', bw + 12, boosterY, bw, 92, () => this.useShuffle(), 'shuffle');
+        this.makeButton('撤销', -(bw + 12), btnY, bw, btnH, () => this.useUndo(), 'undo');
+        this.makeButton('移出', 0, btnY, bw, btnH, () => this.useMoveOut(), 'moveOut');
+        this.makeButton('洗牌', bw + 12, btnY, bw, btnH, () => this.useShuffle(), 'shuffle');
 
         this.buildPanels(w, h);
     }
@@ -179,7 +200,7 @@ export class GameManager extends Component {
         tut.setContentSize(w, h);
         const l = tn.addComponent(Label);
         l.string = text;
-        l.fontSize = 24; l.lineHeight = h; l.color = C.ink;
+        l.fontSize = Math.round(h * 0.42); l.lineHeight = h; l.color = C.ink;
         l.horizontalAlign = Label.HorizontalAlign.CENTER;
         n.addChild(tn);
         return l;
@@ -201,7 +222,7 @@ export class GameManager extends Component {
         tut.setContentSize(w, h);
         const l = tn.addComponent(Label);
         l.string = text;
-        l.fontSize = 26; l.lineHeight = h; l.color = C.ink;
+        l.fontSize = 32; l.lineHeight = h; l.color = C.ink;
         l.horizontalAlign = Label.HorizontalAlign.CENTER;
         l.verticalAlign = Label.VerticalAlign.CENTER;
         n.addChild(tn);
@@ -436,7 +457,7 @@ export class GameManager extends Component {
         const tut = tn.addComponent(UITransform);
         tut.setContentSize(520, 52);
         const l = tn.addComponent(Label);
-        l.string = msg; l.fontSize = 24; l.lineHeight = 52; l.color = C.white;
+        l.string = msg; l.fontSize = 28; l.lineHeight = 52; l.color = C.white;
         l.horizontalAlign = Label.HorizontalAlign.CENTER;
         n.addChild(tn);
 
@@ -493,7 +514,7 @@ export class GameManager extends Component {
         const tut = tn.addComponent(UITransform);
         tut.setContentSize(520, 60);
         const tl = tn.addComponent(Label);
-        tl.string = title; tl.fontSize = 44; tl.lineHeight = 56; tl.color = C.ink;
+        tl.string = title; tl.fontSize = 56; tl.lineHeight = 56; tl.color = C.ink;
         tl.horizontalAlign = Label.HorizontalAlign.CENTER;
         tn.setPosition(0, 130);
         card.addChild(tn);
@@ -502,7 +523,7 @@ export class GameManager extends Component {
         const dut = dn.addComponent(UITransform);
         dut.setContentSize(500, 50);
         const dl = dn.addComponent(Label);
-        dl.string = ''; dl.fontSize = 24; dl.lineHeight = 34; dl.color = C.ink2;
+        dl.string = ''; dl.fontSize = 30; dl.lineHeight = 34; dl.color = C.ink2;
         dl.horizontalAlign = Label.HorizontalAlign.CENTER;
         dn.setPosition(0, 62);
         card.addChild(dn);
@@ -518,7 +539,7 @@ export class GameManager extends Component {
         const but = bn.addComponent(UITransform);
         but.setContentSize(420, 96);
         const bl = bn.addComponent(Label);
-        bl.string = '继续'; bl.fontSize = 32; bl.lineHeight = 96; bl.color = C.white;
+        bl.string = '继续'; bl.fontSize = 38; bl.lineHeight = 96; bl.color = C.white;
         bl.horizontalAlign = Label.HorizontalAlign.CENTER;
         btn.addChild(bn);
         btn.on(NodeEventType.TOUCH_END, () => { AudioManager.play('click'); onPrimary(); });
